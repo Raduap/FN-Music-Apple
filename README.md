@@ -1,11 +1,11 @@
-# 飞牛音乐 · Apple Music 风格 Windows 客户端
+# 飞牛音乐 · Apple Music 风格桌面客户端
 
 [![CI](https://github.com/Raduap/FN-Music-Apple/actions/workflows/ci.yml/badge.svg)](https://github.com/Raduap/FN-Music-Apple/actions/workflows/ci.yml)
 
-为 fnOS「飞牛音乐」打造的 Windows 桌面播放器，界面仿照 Apple Music。Electron + React 实现，直接对接飞牛音乐原生 API（`/music/api/v1`）。
+为 fnOS「飞牛音乐」打造的 Windows 和 Linux 桌面播放器，界面仿照 Apple Music。Electron + React 实现，直接对接飞牛音乐原生 API（`/music/api/v1`）。
 
 > [!NOTE]
-> 本项目是由独立开发者开发的**第三方** Windows 客户端，并非飞牛 fnOS 官方产品，与飞牛及 Apple Inc. 均无隶属、授权或合作关系。下方截图与宣传片中的曲目、专辑、艺人与封面均为演示用的虚构内容。
+> 本项目是由独立开发者开发的**第三方**桌面客户端，并非飞牛 fnOS 官方产品，与飞牛及 Apple Inc. 均无隶属、授权或合作关系。下方截图与宣传片中的曲目、专辑、艺人与封面均为演示用的虚构内容。
 
 ## 宣传片
 
@@ -65,15 +65,20 @@
 
 在 [Releases](https://github.com/Raduap/FN-Music-Apple/releases) 页面下载 `FN-Music-Setup-*.exe`（安装版）或 `FN-Music-Portable-*.exe`（便携版）。
 
+Kubuntu / Ubuntu 的 64 位用户可从支持 Linux 的 Release 下载 `FN-Music-*-amd64.deb`，也可以按下方步骤自行构建。将实际下载或生成的 `.deb` 路径传给 `sudo apt install`，例如 `sudo apt install ./release/FN-Music-1.3.1-amd64.deb`。安装后从应用菜单打开「飞牛音乐」。
+
+Linux 的应用菜单入口使用 X11（在 Wayland 会话中通过 XWayland），以支持拖动悬浮球和未锁定的桌面歌词。从终端启动时也可使用 `fn-music-apple --ozone-platform=x11`；在原生 Wayland 模式下，这两个浮窗无法拖动。
+
 ## 开发
 
-需要 Node.js 22 或更高版本。
+需要 Node.js 22 或更高版本。在 Kubuntu / Ubuntu 上打包 `.deb` 还需要 `binutils`（提供 `ar`）和 `xz-utils`。
 
 ```bash
 npm install          # 国内网络建议设置 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ 和 npm 镜像源
 npm run dev          # Vite 热更新 + Electron
 npm start            # 构建后以生产模式运行
 npm run dist         # 打包 release/ 下的安装版与便携版 exe
+npm run dist:linux   # 在 Linux 上打包 release/ 下的 .deb（当前架构）
 ```
 
 ### 检查与测试

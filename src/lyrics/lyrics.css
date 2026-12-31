@@ -135,8 +135,9 @@ html, body, #root { touch-action: none; }
   top: var(--handle); bottom: var(--handle);
   z-index: 1;
   cursor: grab;
-  -webkit-app-region: drag;
+  touch-action: none;
 }
+.lc .ldrag.native { -webkit-app-region: drag; }
 .lc .lrows { position: relative; z-index: 2; pointer-events: none; }
 .lc .lbar { z-index: 2; }
 
