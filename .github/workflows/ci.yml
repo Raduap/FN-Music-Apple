@@ -46,3 +46,22 @@ jobs:
             release/*.blockmap
           if-no-files-found: error
           retention-days: 14
+
+  package-linux:
+    name: 打包 Linux amd64 安装版
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:linux -- --x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FN-Music-linux-amd64
+          path: release/*-amd64.deb
+          if-no-files-found: error
+          retention-days: 14

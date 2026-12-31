@@ -13,6 +13,7 @@ const G = require('./lyricsGeometry')
 const I = require('./lyricsInteraction')
 
 const CAN_PASS_THROUGH = process.platform === 'win32' || process.platform === 'darwin'
+const USE_POINTER_DRAG = process.platform === 'linux'
 
 /**
  * @param {object} o
@@ -38,6 +39,7 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
   let style = G.normalizeStyle(readPrefs().lyricsStyle)
   let state = {}
   let layoutState = {}
+  let drag = null
   let resize = null // { cursor, bounds, dir, extra }
   let pollTimer = null
   let sentInset = null // 最近一次下发给渲染端的胶囊偏移（贴近屏幕边时会连续变化）
@@ -303,7 +305,7 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
     // 所以「窗口位置 → 胶囊位置」不是简单加固定偏移，必须用 capFromWindow 反算。
     // 这样窗口顶到屏幕边（y=0）时胶囊仍能继续贴到 y=0，而不是卡在 38px。
     function syncFromWindow() {
-      if (!alive() || win !== w || resize) return null
+      if (USE_POINTER_DRAG || !alive() || win !== w || resize) return null
       const bounds = w.getBounds()
       // 位置反算与 layout / poll 用同一套选屏规则（都以「胶囊所在屏」为准，见 capFromWindowBounds）；
       // 边界夹取按所有屏的并集算，允许跨屏但不越出整个桌面。
@@ -354,6 +356,7 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
 
   function destroy() {
     destroyMenuWindow()
+    endDrag()
     if (resize) endResize()
     stopPoll()
     if (!alive()) return
@@ -370,6 +373,7 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
     const area = capPos ? workAreaFor(capPos) : screen.getPrimaryDisplay().workArea
     const p = patch && typeof patch === 'object' ? patch : {}
     style = G.normalizeStyle({ ...style, ...p })
+    if (style.clickThrough) endDrag()
     // 切换横 / 竖排时按新方向把长度 / 宽度限制在当前屏幕内，避免“横排很长 -> 切竖排就一定超出”
     style = G.clampStyleToArea(style, area, extra())
     const nextCap = capSize()
@@ -413,7 +417,15 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
   }
 
   // ---------- 拖动 ----------
-  // 拖动由 CSS -webkit-app-region: drag 交给 Windows 原生处理，不再经 JS 移窗。
+  // Linux 的无焦点歌词窗口使用指针事件移窗；其他平台保留原生拖动。
+  function endDrag() {
+    if (!drag) return
+    const { cap } = drag
+    drag = null
+    if (capPos.x !== cap.x || capPos.y !== cap.y) {
+      writePrefs({ ...readPrefs(), lyrics: { x: capPos.x, y: capPos.y } })
+    }
+  }
 
   // ---------- 右键菜单 ----------
   // 悬浮歌词窗口 focusable:false（不抢主窗口焦点），而 Windows 原生菜单必须有焦点窗口
@@ -624,8 +636,20 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
     closeMenuWindow()
   })
   ipcMain.on('menu:close', (e) => { if (fromMenu(e)) closeMenuWindow() })
+  ipcMain.on('lyrics:drag-start', (e, x, y) => {
+    if (!USE_POINTER_DRAG || !fromLyrics(e) || drag || resize || style.clickThrough || !Number.isFinite(x) || !Number.isFinite(y)) return
+    drag = { cap: { ...capPos }, cursor: { x, y } }
+  })
+  ipcMain.on('lyrics:drag-move', (e, x, y) => {
+    if (!fromLyrics(e) || !drag || !Number.isFinite(x) || !Number.isFinite(y)) return
+    const next = I.nextDragPosition(drag, { x, y })
+    if (next.x === capPos.x && next.y === capPos.y) return
+    capPos = next
+    layout()
+  })
+  ipcMain.on('lyrics:drag-end', (e) => { if (fromLyrics(e)) endDrag() })
   ipcMain.on('lyrics:resize-start', (e, dir, x, y) => {
-    if (!fromLyrics(e) || style.clickThrough) return
+    if (!fromLyrics(e) || drag || style.clickThrough) return
     // 尺寸上限 / 位置夹取都用所有屏的并集：跨屏浮窗缩放时不被单块屏限制或拉回。
     const area = boundaryArea()
     const startCursor = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : screen.getCursorScreenPoint()

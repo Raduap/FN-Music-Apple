@@ -44,9 +44,10 @@ const until = async (fn, msg) => {
 }
 
 async function launch() {
+  const linuxArgs = process.platform === 'linux' ? [...require('../package.json').build.linux.executableArgs, '--no-sandbox'] : []
   app = await _electron.launch({
     executablePath: require('electron'),
-    args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    args: [root, ...linuxArgs],
     env: { ...process.env, NODE_ENV: 'production', FNM_USER_DATA: userData },
   })
   await app.firstWindow()
@@ -69,6 +70,95 @@ after(async () => {
   await app?.close().catch(() => {})
   mock?.kill()
   rmSync(userData, { recursive: true, force: true })
+})
+
+test('Linux 悬浮球：最小化后可拖动，并保留位置', { skip: process.platform !== 'linux' }, async () => {
+  // CI 的 Xvfb 没有窗口管理器，用隐藏窗口覆盖同一条悬浮球显示路径。
+  const setHidden = (hidden) => app.evaluate(({ BrowserWindow }, { hidden, minimize }) => {
+    const main = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/index.html'))
+    if (hidden) {
+      if (minimize) main.minimize()
+      else main.hide()
+    } else if (minimize) main.restore()
+    else main.show()
+  }, { hidden, minimize: !process.env.CI })
+  const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+    .find((w) => w.webContents.getURL().endsWith('/ball.html'))?.getBounds())
+  // Playwright 的鼠标事件不会移动桌面光标，单独为主进程提供确定的屏幕坐标。
+  const cursor = (x) => app.evaluate(({ screen }, value) => { screen.getCursorScreenPoint = () => ({ x: value, y: 0 }) }, x)
+  await win.getByPlaceholder(/192\.168/).waitFor()
+  await until(mainVisible, '最小化前主窗口应已显示')
+  await setHidden(true)
+  try {
+    await until(ballVisible, '最小化后应显示悬浮球')
+    const ball = await ballPage()
+    const before = await bounds()
+    // XWayland 的分数缩放会对窗口坐标取整。
+    const atDraggedPosition = async () => Math.abs((await bounds())?.x - (before.x - 36)) <= 2
+    const orb = await ball.locator('.orb').boundingBox()
+    const x = orb.x + orb.width / 2
+    const y = orb.y + orb.height / 2
+    await cursor(0)
+    await ball.mouse.move(x, y)
+    await ball.mouse.down()
+    await ball.mouse.move(x - 6, y)
+    await ball.locator('.stage[data-dragging]').waitFor()
+    await cursor(-36)
+    await ball.mouse.move(x - 12, y)
+    await until(atDraggedPosition, '拖动后悬浮球应向左移动约 36px')
+    await ball.mouse.up()
+    await setHidden(false)
+    await until(async () => !(await ballVisible()), '恢复主窗口后应隐藏悬浮球')
+    await setHidden(true)
+    await until(ballVisible, '再次最小化后应显示悬浮球')
+    await until(atDraggedPosition, '再次最小化后应保留拖动位置')
+  } finally {
+    await app.evaluate(({ screen }) => { delete screen.getCursorScreenPoint })
+    await setHidden(false)
+    await until(async () => !(await ballVisible()), '恢复主窗口后应隐藏悬浮球')
+  }
+})
+
+test('Linux 悬浮歌词：可拖动、记住位置，锁定后不可移动', { skip: process.platform !== 'linux' }, async () => {
+  const setOn = (on) => win.evaluate((value) => window.fn.lyricsSetOn(value), on)
+  const setLocked = (clickThrough) => win.evaluate((value) => window.fn.lyricsSetStyle({ clickThrough: value }), clickThrough)
+  const bounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+    .find((w) => w.webContents.getURL().endsWith('/lyrics.html'))?.getBounds())
+  const drag = async (page, selector) => {
+    const box = await page.locator(selector).boundingBox()
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 36, y - 24)
+    await page.mouse.up()
+  }
+  await win.getByPlaceholder(/192\.168/).waitFor()
+  await setOn(true)
+  try {
+    await until(lyricsVisible, '应显示悬浮歌词')
+    const before = await bounds()
+    await drag(await lyricsPage(), '.ldrag')
+    const atDraggedPosition = async () => {
+      const next = await bounds()
+      return next && Math.abs(next.x - (before.x + 36)) <= 2 && Math.abs(next.y - (before.y - 24)) <= 2
+    }
+    await until(atDraggedPosition, '悬浮歌词应随指针移动')
+    await setOn(false)
+    await until(async () => !(await lyricsVisible()), '应隐藏悬浮歌词')
+    await setOn(true)
+    await until(lyricsVisible, '应重新显示悬浮歌词')
+    await until(atDraggedPosition, '应保留拖动位置')
+
+    await setLocked(true)
+    const page = await lyricsPage()
+    await page.locator('.lw.locked').waitFor()
+    await drag(page, '.lc')
+    assert.ok(await atDraggedPosition(), '锁定时拖动不应改变位置')
+  } finally {
+    await setLocked(false)
+    await setOn(false)
+  }
 })
 
 test('NAS 账号登录（OAuth）', async () => {

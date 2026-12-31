@@ -4,7 +4,7 @@ name: Release
 # - 合并到 main 后，如果 package.json 的版本号还没有发布过（不存在对应的 v* 标签），自动构建并发布该版本
 # - 也可以手动推送标签（git tag v1.2.0 && git push origin v1.2.0），或在 Actions 页面手动运行
 # 发布说明取自 CHANGELOG.md 中该版本的段落（## x.y.z），缺少该段落时发布失败
-# 发布前会先跑 lint、单元测试与端到端测试，再在 Windows 上打包安装版与便携版
+# 发布前会先跑 lint、单元测试与端到端测试，再打包 Windows 安装版、便携版与 Linux amd64 安装版
 on:
   push:
     branches: [main]
@@ -96,9 +96,27 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
 
+  build-linux:
+    name: 打包 Linux amd64 安装版
+    needs: [prepare, check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:linux -- --x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-amd64
+          path: release/*-amd64.deb
+          if-no-files-found: error
+
   publish:
     name: 发布 ${{ needs.prepare.outputs.tag }}
-    needs: [prepare, build]
+    needs: [prepare, build, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -114,5 +132,7 @@ jobs:
           body_path: artifacts/release-notes/notes.md
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           make_latest: ${{ needs.prepare.outputs.prerelease != 'true' }}
-          files: artifacts/windows/*.exe
+          files: |
+            artifacts/windows/*.exe
+            artifacts/linux-amd64/*-amd64.deb
           fail_on_unmatched_files: true

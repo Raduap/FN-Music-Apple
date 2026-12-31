@@ -11,6 +11,7 @@ import SPEC from '../../electron/lyricsVisualSpec.json'
 import { lyricPlaceholder } from '../lyrics'
 
 const bridge = window.lyricsWin
+const pointerDrag = bridge?.platform === 'linux'
 const { defaultStyle: DEFAULT_STYLE, fontStacks: FONT_STACKS } = SPEC
 const EMPTY_STATE = { title: '', lyric: '', lyricTrans: '', nextLyric: '', nextLyricTrans: '', nextNextLyric: '', nextNextLyricTrans: '', lyricsReady: false, hasLyrics: false, hasTranslation: false, hasNext: false, playing: false, currentTime: 0, at: 0, duration: 0, palette: 'red' }
 // 控制条显隐完全由主进程按光标位置驱动（离开胶囊 / 按钮 3s 后隐藏），页面只镜像 active 状态。
@@ -293,7 +294,21 @@ export default function FloatingLyrics() {
           style={{ backdropFilter: `blur(${s.frost}px) saturate(150%)`, WebkitBackdropFilter: `blur(${s.frost}px) saturate(150%)` }}
           onContextMenu={(e) => { e.preventDefault(); bridge?.menu() }}
         >
-          <div className="ldrag" aria-hidden="true" />
+          {!s.clickThrough && (
+            <div
+              className={pointerDrag ? 'ldrag' : 'ldrag native'}
+              onPointerDown={pointerDrag ? (e) => {
+                if (e.button !== 0 || !e.isPrimary) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                bridge.dragStart(e.screenX, e.screenY)
+              } : undefined}
+              onPointerMove={pointerDrag ? (e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) bridge.dragMove(e.screenX, e.screenY)
+              } : undefined}
+              onLostPointerCapture={pointerDrag ? () => bridge.dragEnd() : undefined}
+              aria-hidden="true"
+            />
+          )}
           <div className="lrows">
             <div className={`lmain${verticalClass(main)}${upcoming ? ' upcoming' : ''}`} title={state.lyric || state.nextLyric || state.title || ''}>{main}</div>
             <div className={`lsub-wrap ${showTrans ? 'on' : ''}`} aria-hidden={!showTrans}>
